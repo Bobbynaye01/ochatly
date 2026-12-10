@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <!-- viewport-fit=cover : l'app gère elle-même les zones sûres (encoche, barre d'accueil). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <meta name="description" content="Ochatly, le réseau social intelligent : fil d'actualité, messagerie, opportunités, mise en relation et assistant IA. Connect. Create. Grow." />
+    <meta name="application-name" content="Ochatly" />
+    <meta name="theme-color" content="#0D0A17" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Ochatly" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta property="og:title" content="Ochatly — Connect. Create. Grow." />
+    <meta property="og:description" content="Le réseau social intelligent qui transforme les connexions en opportunités." />
+    <meta property="og:image" content="/icons/icon-512.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/splash/splash-1290x2796.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/splash/splash-1179x2556.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/splash/splash-1170x2532.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/splash/splash-1125x2436.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/splash/splash-1284x2778.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/splash/splash-828x1792.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/splash/splash-750x1334.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/splash/splash-1242x2688.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/splash/splash-2048x2732.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/splash/splash-1668x2388.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/splash/splash-1640x2360.png" />
+    <style id="expo-reset">
+      html, body { height: 100%; }
+      /* App fixe : pas de zoom (pincement, double tap) ni de sélection parasite. */
+      html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: pan-x pan-y; }
+      * { touch-action: manipulation; }
+      body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
+      /* iOS zoome automatiquement sur un champ dont le texte fait moins de 16px. */
+      @media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
+      body { overflow: hidden; margin: 0; background: #0D0A17; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+      #root { display: flex; height: 100%; flex: 1; }
+      /* Écran de lancement affiché avant le chargement du JavaScript. */
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; background: #0D0A17; z-index: 9999; transition: opacity .35s ease; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      /* Lueur ambiante et trois points : l'intro animée (src/core/brand/Intro.tsx) prend le relais. */
+      #boot::before { content: ''; position: absolute; width: 520px; height: 520px; border-radius: 50%; background: #8545EF; opacity: .16; filter: blur(90px); }
+      #boot i { width: 9px; height: 9px; border-radius: 50%; background: #AD75FF; animation: boot-dot 1s ease-in-out infinite; }
+      #boot i:nth-child(2) { animation-delay: .15s; } #boot i:nth-child(3) { animation-delay: .3s; }
+      #boot.done { opacity: 0; pointer-events: none; }
+      @keyframes boot-dot { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-5px); } }
+      @media (prefers-reduced-motion: reduce) { #boot i { animation: none; opacity: .7; } }
+    </style>
+  </head>
+  <body>
+    <noscript>Ochatly a besoin de JavaScript pour fonctionner.</noscript>
+    <div id="boot" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div id="root"></div>
+    <script>
+      // iOS Safari ignore user-scalable=no : on bloque les gestes de zoom à la main.
+      (function () {
+        var stop = function (e) { e.preventDefault(); };
+        document.addEventListener('gesturestart', stop, { passive: false });
+        document.addEventListener('gesturechange', stop, { passive: false });
+        document.addEventListener('gestureend', stop, { passive: false });
+        document.addEventListener('touchmove', function (e) {
+          if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault();
+        }, { passive: false });
+        document.addEventListener('wheel', function (e) { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+      })();
+    </script>
+  </body>
+</html>

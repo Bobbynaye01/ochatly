@@ -1,0 +1,3 @@
+MediaPipe Tasks Vision 0.10 (@mediapipe/tasks-vision 1.3.0) et modèle Face Landmarker.
+Licence Apache 2.0 — https://github.com/google-ai-edge/mediapipe
+Servis tels quels : Metro ne sait pas empaqueter les imports dynamiques de la bibliothèque.

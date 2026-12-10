@@ -1,0 +1,833 @@
+// Modèle de données d'Oh Chatly, V1 (voir « Modèle de données et règles métier » dans le doc).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Lang {
+  fr
+  ar
+  en
+}
+
+enum UserRole {
+  USER
+  // Modération de toute la plateforme (signalements, contenus masqués).
+  ADMIN
+}
+
+enum Visibility {
+  EVERYONE
+  FRIENDS
+  NOBODY
+}
+
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  email           String     @unique
+  passwordHash    String
+  displayName     String
+  bio             String?
+  lang            Lang       @default(fr)
+  emailVerifiedAt DateTime?
+  // Confidentialité : qui peut m'écrire, voir mon statut en ligne.
+  whoCanMessage   Visibility @default(EVERYONE)
+  whoSeesOnline   Visibility @default(FRIENDS)
+  // Réseau social (Ochatly) : identité publique et profil « Connect ».
+  username        String?    @unique
+  avatarKey       String?
+  headline        String?
+  city            String?
+  website         String?
+  skills          String[]   @default([])
+  interests       String[]   @default([])
+  // Objectifs (voir connect.service.ts) : servent à la mise en relation.
+  goals           String[]   @default([])
+  role            UserRole   @default(USER)
+  // Compte ou contenu de démonstration : affiché avec un badge « Démo ».
+  isDemo          Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  verifications      EmailVerification[]
+  sessions           Session[]
+  sentRequests       Friendship[]         @relation("requester")
+  receivedRequests   Friendship[]         @relation("addressee")
+  blocksMade         Block[]              @relation("blocker")
+  blocksReceived     Block[]              @relation("blocked")
+  memberships        Membership[]
+  conversationLinks  ConversationMember[]
+  messages           Message[]
+  reports            Report[]
+  following          Follow[]             @relation("follower")
+  followers          Follow[]             @relation("following")
+  posts              Post[]
+  likes              PostLike[]
+  comments           Comment[]
+  notifications      Notification[]       @relation("recipient")
+  notificationsMade  Notification[]       @relation("actor")
+  opportunities      Opportunity[]
+  savedOpportunities SavedOpportunity[]
+  businesses         Business[]
+  media              Media[]
+  pushSubscriptions  PushSubscription[]
+  aiRequests         AiRequest[]
+  messageReactions   MessageReaction[]
+  stories            Story[]
+  storyViews         StoryView[]
+  pollVotes          PollVote[]
+  postSaves          PostSave[]
+  commentLikes       CommentLike[]
+  clubsOwned         Club[]
+  clubMemberships    ClubMember[]
+  clubInvitesSent    ClubInvite[]         @relation("inviter")
+  clubInvitesGot     ClubInvite[]         @relation("invitee")
+  clubEvents         ClubEvent[]
+  reels              Reel[]
+  reelLikes          ReelLike[]
+  reelSaves          ReelSave[]
+  reelComments       ReelComment[]
+
+  @@map("users")
+}
+
+model EmailVerification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verifications")
+}
+
+// Un appareil connecté : jeton de renouvellement (haché) + jeton de notification.
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique
+  deviceName       String?
+  pushToken        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  lastUsedAt       DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+}
+
+model Friendship {
+  id          String           @id @default(uuid()) @db.Uuid
+  requesterId String           @db.Uuid
+  addresseeId String           @db.Uuid
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  acceptedAt  DateTime?
+  requester   User             @relation("requester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee   User             @relation("addressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId])
+  @@map("friendships")
+}
+
+model Block {
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  createdAt DateTime @default(now())
+  blocker   User     @relation("blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+enum OrgUnitKind {
+  INSTITUTION
+  DEPARTMENT
+  PROGRAM
+  PROMOTION
+}
+
+// Arbre des communautés. `path` est le chemin complet (ex. « supnum.rss.promo2028 ») :
+// tous les membres d'une filière se trouvent avec un seul `LIKE 'supnum.rss.%'`.
+model OrgUnit {
+  id             String        @id @default(uuid()) @db.Uuid
+  kind           OrgUnitKind
+  slug           String
+  name           String
+  path           String        @unique
+  parentId       String?       @db.Uuid
+  // Promotion : année de sortie (stable d'une année sur l'autre).
+  graduationYear Int?
+  createdAt      DateTime      @default(now())
+  parent         OrgUnit?      @relation("tree", fields: [parentId], references: [id])
+  children       OrgUnit[]     @relation("tree")
+  memberships    Membership[]
+  aliases        OrgAlias[]
+  conversation   Conversation?
+
+  @@map("org_units")
+}
+
+// @RSS-L2 → la promotion qui est en L2 cette année. Changé chaque septembre.
+model OrgAlias {
+  alias     String   @id
+  unitId    String   @db.Uuid
+  updatedAt DateTime @updatedAt
+  unit      OrgUnit  @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@map("org_aliases")
+}
+
+enum MemberRole {
+  MEMBER
+  DELEGATE
+  TEACHER
+  ADMIN
+}
+
+model Membership {
+  userId    String     @db.Uuid
+  unitId    String     @db.Uuid
+  role      MemberRole @default(MEMBER)
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  unit      OrgUnit    @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@id([userId, unitId])
+  @@index([unitId])
+  @@map("memberships")
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+  COMMUNITY
+  // Salon textuel ou d'annonces d'un club (voir ClubChannel).
+  CHANNEL
+}
+
+model Conversation {
+  id        String               @id @default(uuid()) @db.Uuid
+  type      ConversationType
+  title     String?
+  // Communauté : l'unité de l'arbre à laquelle la conversation appartient.
+  unitId    String?              @unique @db.Uuid
+  // Message privé : « idA:idB » trié, pour ne jamais créer deux conversations entre les mêmes personnes.
+  directKey String?              @unique
+  // Dernier numéro d'ordre attribué ; incrémenté sous verrou de ligne à chaque message.
+  lastSeq   Int                  @default(0)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  unit      OrgUnit?             @relation(fields: [unitId], references: [id])
+  members   ConversationMember[]
+  messages  Message[]
+  streak    Streak?
+  channel   ClubChannel?
+
+  @@map("conversations")
+}
+
+enum ConversationRole {
+  MEMBER
+  ADMIN
+}
+
+model ConversationMember {
+  conversationId   String           @db.Uuid
+  userId           String           @db.Uuid
+  role             ConversationRole @default(MEMBER)
+  // Accusés de réception/lecture calculés à partir de ces deux curseurs,
+  // sans une ligne par message et par personne.
+  lastDeliveredSeq Int              @default(0)
+  lastReadSeq      Int              @default(0)
+  mutedUntil       DateTime?
+  joinedAt         DateTime         @default(now())
+  conversation     Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VOICE
+  VIDEO
+  SYSTEM
+}
+
+model Message {
+  id             String            @id @default(uuid()) @db.Uuid
+  conversationId String            @db.Uuid
+  seq            Int
+  senderId       String            @db.Uuid
+  // Identifiant créé par le téléphone avant l'envoi : un renvoi après coupure n'est pas dupliqué.
+  clientId       String
+  type           MessageType       @default(TEXT)
+  body           String?
+  mediaKey       String?
+  replyToId      String?           @db.Uuid
+  // Photo/vidéo : { width, height } ; vocal : { durationSec, waveform[] }.
+  meta           Json?
+  // Message éphémère : effacé (contenu retiré) après cette date.
+  expiresAt      DateTime?
+  pinnedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime          @default(now())
+  conversation   Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User              @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo        Message?          @relation("replies", fields: [replyToId], references: [id])
+  replies        Message[]         @relation("replies")
+  reactions      MessageReaction[]
+
+  @@unique([conversationId, seq])
+  @@unique([senderId, clientId])
+  @@map("messages")
+}
+
+enum ReportTarget {
+  MESSAGE
+  USER
+  POST
+  COMMENT
+  OPPORTUNITY
+  BUSINESS
+  STORY
+  REEL
+  CLUB
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model Report {
+  id         String       @id @default(uuid()) @db.Uuid
+  reporterId String       @db.Uuid
+  targetType ReportTarget
+  targetId   String       @db.Uuid
+  reason     String
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+  reporter   User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("reports")
+}
+
+// ---------------------------------------------------------------------------
+// Réseau social Ochatly : abonnements, publications, notifications, opportunités, business.
+// ---------------------------------------------------------------------------
+
+model Follow {
+  followerId  String   @db.Uuid
+  followingId String   @db.Uuid
+  createdAt   DateTime @default(now())
+  follower    User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followingId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+// Fichier envoyé par un utilisateur (photo, vidéo). Servi par GET /media/:key.
+model Media {
+  key       String   @id
+  ownerId   String   @db.Uuid
+  mime      String
+  size      Int
+  createdAt DateTime @default(now())
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@map("media")
+}
+
+model Post {
+  id           String     @id @default(uuid()) @db.Uuid
+  authorId     String     @db.Uuid
+  body         String?
+  // [{ key, type: 'image' | 'video' }] : clés de Media appartenant à l'auteur.
+  media        Json       @default("[]")
+  // Partage : publication d'origine (le corps est alors un commentaire facultatif).
+  repostOfId   String?    @db.Uuid
+  // Type : null (publication), 'poll', 'article', 'announcement', 'news', 'creation'.
+  kind         String?
+  title        String?
+  // Sondage : [{ label }] ; les votes sont dans PollVote.
+  pollOptions  String[]   @default([])
+  linkUrl      String?
+  // Publication partagée dans un club.
+  clubId       String?    @db.Uuid
+  likeCount    Int        @default(0)
+  commentCount Int        @default(0)
+  repostCount  Int        @default(0)
+  isDemo       Boolean    @default(false)
+  hiddenAt     DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime   @default(now())
+  author       User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  repostOf     Post?      @relation("reposts", fields: [repostOfId], references: [id], onDelete: SetNull)
+  reposts      Post[]     @relation("reposts")
+  likes        PostLike[]
+  comments     Comment[]
+  votes        PollVote[]
+  saves        PostSave[]
+  club         Club?      @relation(fields: [clubId], references: [id], onDelete: SetNull)
+
+  @@index([authorId, createdAt])
+  @@index([createdAt])
+  @@map("posts")
+}
+
+model PostLike {
+  userId    String   @db.Uuid
+  postId    String   @db.Uuid
+  // like, love, haha, wow, support, sad
+  reaction  String   @default("like")
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([postId])
+  @@map("post_likes")
+}
+
+model Comment {
+  id        String        @id @default(uuid()) @db.Uuid
+  postId    String        @db.Uuid
+  authorId  String        @db.Uuid
+  body      String
+  // Réponse à un commentaire (un seul niveau).
+  parentId  String?       @db.Uuid
+  likeCount Int           @default(0)
+  isDemo    Boolean       @default(false)
+  hiddenAt  DateTime?
+  deletedAt DateTime?
+  createdAt DateTime      @default(now())
+  post      Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent    Comment?      @relation("replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[]     @relation("replies")
+  likes     CommentLike[]
+
+  @@index([postId, createdAt])
+  @@map("comments")
+}
+
+enum NotificationType {
+  FOLLOW
+  LIKE
+  COMMENT
+  REPOST
+  MESSAGE
+  SYSTEM
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  actorId   String?          @db.Uuid
+  type      NotificationType
+  postId    String?          @db.Uuid
+  // Conversation (MESSAGE) ou texte court (SYSTEM).
+  ref       String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation("recipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor     User?            @relation("actor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+// Abonnement Web Push d'un navigateur (PWA installée ou non).
+model PushSubscription {
+  endpoint  String   @id
+  userId    String   @db.Uuid
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+enum OpportunityType {
+  JOB
+  INTERNSHIP
+  TRAINING
+  CONTEST
+  FUNDING
+  ENTREPRENEURSHIP
+}
+
+model Opportunity {
+  id           String             @id @default(uuid()) @db.Uuid
+  authorId     String             @db.Uuid
+  type         OpportunityType
+  title        String
+  organization String
+  location     String?
+  remote       Boolean            @default(false)
+  description  String
+  url          String?
+  deadline     DateTime?
+  tags         String[]           @default([])
+  isDemo       Boolean            @default(false)
+  hiddenAt     DateTime?
+  createdAt    DateTime           @default(now())
+  author       User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  saves        SavedOpportunity[]
+
+  @@index([type, createdAt])
+  @@map("opportunities")
+}
+
+model SavedOpportunity {
+  userId        String      @db.Uuid
+  opportunityId String      @db.Uuid
+  createdAt     DateTime    @default(now())
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opportunity   Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@id([userId, opportunityId])
+  @@map("saved_opportunities")
+}
+
+model Business {
+  id           String    @id @default(uuid()) @db.Uuid
+  ownerId      String    @db.Uuid
+  name         String
+  category     String
+  tagline      String
+  description  String
+  services     String[]  @default([])
+  city         String?
+  website      String?
+  contactEmail String?
+  logoKey      String?
+  isDemo       Boolean   @default(false)
+  hiddenAt     DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  owner        User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([category])
+  @@map("businesses")
+}
+
+// Une ligne par appel à l'assistant : limite quotidienne par personne.
+model AiRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  task      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("ai_requests")
+}
+
+// Une réaction par personne et par message (la changer remplace l'ancienne).
+model MessageReaction {
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  emoji     String
+  createdAt DateTime @default(now())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@map("message_reactions")
+}
+
+// Flamme d'une discussion privée : un jour compte quand les DEUX personnes ont écrit
+// (jours en UTC, heure de Nouakchott). Mise à jour à chaque message, jamais recalculée côté client.
+model Streak {
+  conversationId String       @id @db.Uuid
+  count          Int          @default(0)
+  best           Int          @default(0)
+  // Dernier jour complété (les deux ont écrit).
+  lastDay        DateTime?    @db.Date
+  // Jour en cours où une seule personne a écrit, et laquelle.
+  pendingDay     DateTime?    @db.Date
+  pendingUserId  String?      @db.Uuid
+  startedAt      DateTime?    @db.Date
+  updatedAt      DateTime     @updatedAt
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@map("streaks")
+}
+
+enum StoryAudience {
+  FRIENDS
+  PUBLIC
+}
+
+// Story : visible 24 h par les amis (FRIENDS) ou par tous dans « Découvrir » (PUBLIC).
+model Story {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  mediaKey  String
+  isVideo   Boolean       @default(false)
+  caption   String?
+  location  String?
+  // Position du texte (0–1) et couleurs : { x, y, color, background }.
+  meta      Json?
+  audience  StoryAudience @default(FRIENDS)
+  createdAt DateTime      @default(now())
+  expiresAt DateTime
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views     StoryView[]
+
+  @@index([userId, expiresAt])
+  @@index([audience, expiresAt])
+  @@map("stories")
+}
+
+model StoryView {
+  storyId  String   @db.Uuid
+  userId   String   @db.Uuid
+  viewedAt DateTime @default(now())
+  reaction String?
+  story    Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, userId])
+  @@map("story_views")
+}
+
+model PollVote {
+  postId    String   @db.Uuid
+  userId    String   @db.Uuid
+  option    Int
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@map("poll_votes")
+}
+
+model PostSave {
+  userId    String   @db.Uuid
+  postId    String   @db.Uuid
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@map("post_saves")
+}
+
+model CommentLike {
+  commentId String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@map("comment_likes")
+}
+
+// ——— Clubs (communautés créées par les membres) ———
+
+enum ClubVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum ClubRole {
+  OWNER
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum ChannelKind {
+  TEXT
+  VOICE
+  ANNOUNCEMENTS
+}
+
+model Club {
+  id          String         @id @default(uuid()) @db.Uuid
+  slug        String         @unique
+  name        String
+  description String?
+  logoKey     String?
+  bannerKey   String?
+  visibility  ClubVisibility @default(PUBLIC)
+  // Club officiel d'Ochatly (badge « Officiel ») : attribué par un administrateur.
+  isOfficial  Boolean        @default(false)
+  ownerId     String         @db.Uuid
+  memberCount Int            @default(0)
+  hiddenAt    DateTime?
+  createdAt   DateTime       @default(now())
+  owner       User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members     ClubMember[]
+  invites     ClubInvite[]
+  channels    ClubChannel[]
+  events      ClubEvent[]
+  posts       Post[]
+
+  @@index([visibility, memberCount])
+  @@map("clubs")
+}
+
+model ClubMember {
+  clubId   String   @db.Uuid
+  userId   String   @db.Uuid
+  role     ClubRole @default(MEMBER)
+  joinedAt DateTime @default(now())
+  club     Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([clubId, userId])
+  @@index([userId])
+  @@map("club_members")
+}
+
+model ClubInvite {
+  id        String   @id @default(uuid()) @db.Uuid
+  clubId    String   @db.Uuid
+  inviterId String   @db.Uuid
+  inviteeId String   @db.Uuid
+  createdAt DateTime @default(now())
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  inviter   User     @relation("inviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee   User     @relation("invitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@unique([clubId, inviteeId])
+  @@index([inviteeId])
+  @@map("club_invites")
+}
+
+model ClubChannel {
+  id             String        @id @default(uuid()) @db.Uuid
+  clubId         String        @db.Uuid
+  name           String
+  kind           ChannelKind   @default(TEXT)
+  // Salons textuels et d'annonces : conversation de type CHANNEL.
+  conversationId String?       @unique @db.Uuid
+  position       Int           @default(0)
+  createdAt      DateTime      @default(now())
+  club           Club          @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([clubId])
+  @@map("club_channels")
+}
+
+model ClubEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  clubId      String   @db.Uuid
+  title       String
+  description String?
+  location    String?
+  startsAt    DateTime
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  club        Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([clubId, startsAt])
+  @@map("club_events")
+}
+
+// ——— Reels (vidéos verticales courtes) ———
+
+model Reel {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @db.Uuid
+  mediaKey     String
+  caption      String?
+  // Son : « Son original · Nom » ou piste autorisée.
+  soundName    String?
+  hashtags     String[]      @default([])
+  // Remix ou duo d'un autre Reel.
+  remixOfId    String?       @db.Uuid
+  allowRemix   Boolean       @default(true)
+  durationSec  Float?
+  likeCount    Int           @default(0)
+  commentCount Int           @default(0)
+  shareCount   Int           @default(0)
+  saveCount    Int           @default(0)
+  viewCount    Int           @default(0)
+  hiddenAt     DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime      @default(now())
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  remixOf      Reel?         @relation("remixes", fields: [remixOfId], references: [id], onDelete: SetNull)
+  remixes      Reel[]        @relation("remixes")
+  likes        ReelLike[]
+  saves        ReelSave[]
+  comments     ReelComment[]
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@map("reels")
+}
+
+model ReelLike {
+  reelId    String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+  reel      Reel     @relation(fields: [reelId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([reelId, userId])
+  @@map("reel_likes")
+}
+
+model ReelSave {
+  reelId    String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+  reel      Reel     @relation(fields: [reelId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([reelId, userId])
+  @@map("reel_saves")
+}
+
+model ReelComment {
+  id        String    @id @default(uuid()) @db.Uuid
+  reelId    String    @db.Uuid
+  authorId  String    @db.Uuid
+  body      String
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  reel      Reel      @relation(fields: [reelId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([reelId, createdAt])
+  @@map("reel_comments")
+}

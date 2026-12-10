@@ -1,0 +1,28 @@
+# Environnement de développement local d'Oh Chatly.
+# Ports choisis pour ne pas entrer en conflit avec MaaLink (5434 / 4000).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ohchatly
+      POSTGRES_PASSWORD: ohchatly
+      POSTGRES_DB: ohchatly
+    ports:
+      - "5440:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./infra/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ohchatly"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6390:6379"
+
+volumes:
+  db-data:

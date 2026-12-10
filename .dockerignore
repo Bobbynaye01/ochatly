@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/dist-seed
+**/.expo
+**/.env
+**/.env.*
+!**/.env.example
+server/uploads
+docs
+*.zip
+.git
